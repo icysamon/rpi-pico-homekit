@@ -1239,10 +1239,12 @@ static uint32_t fnv(uint32_t h, const char *s)
     return (h ^ 0xff) * 16777619u;
 }
 
-/* サービス構成のハッシュ。変わったら c# (構成番号) を進めて iOS に再取得させる */
+/* サービス構成とアクセサリ情報のハッシュ。変わったら c# (構成番号) を進めて iOS に再取得させる */
 static uint32_t config_hash(void)
 {
     uint32_t h = 2166136261u;
+    const char *info[] = {cfg->name, cfg->manufacturer, cfg->model, cfg->serial_number, cfg->firmware_revision};
+    for (unsigned i = 0; i < sizeof info / sizeof info[0]; i++) h = fnv(h, info[i] ? info[i] : "");
     for (int s = 0; services[s]; s++) {
         h = fnv(h, services[s]->type);
         for (hk_characteristic_t **p = services[s]->characteristics; *p; p++) {
@@ -1383,4 +1385,16 @@ int hap_core_txt_item(int index, char *buf, size_t max)
     case 7: return snprintf(buf, max, "ci=%d", (int)cfg->category);
     default: return 0;
     }
+}
+
+void homekit_network_changed(void)
+{
+    if (!cfg) return;
+    /* 切断中の接続は相手に届かないので閉じる。iPhone 等は mDNS で見つけ直して接続し直す */
+    for (int id = 0; id < HAP_MAX_CONNECTIONS; id++)
+        if (conns[id].open) {
+            hap_port_close(id);
+            conn_reset(id);
+        }
+    hap_port_network_changed();
 }

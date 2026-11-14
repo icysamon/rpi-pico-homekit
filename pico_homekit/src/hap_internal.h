@@ -43,6 +43,8 @@ bool hap_port_send(int id, const uint8_t *data, size_t len);
 void hap_port_close(int id);
 /* mDNS の TXT レコードが変わったので再広告する */
 void hap_port_mdns_update(void);
+/* ネットワークが変わったので mDNS を最初からやり直す (probe + announce) */
+void hap_port_network_changed(void);
 
 /* ---- コアが提供し、プラットフォーム依存部が使う ---- */
 

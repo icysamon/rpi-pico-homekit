@@ -273,6 +273,14 @@ void hap_port_mdns_update(void)
     cyw43_arch_lwip_end();
 }
 
+void hap_port_network_changed(void)
+{
+    if (!hap_netif) return;
+    cyw43_arch_lwip_begin();
+    mdns_resp_restart(hap_netif);
+    cyw43_arch_lwip_end();
+}
+
 bool hap_port_start(const char *name, const char *hostname, uint16_t port)
 {
     static bool mdns_inited;

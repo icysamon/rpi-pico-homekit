@@ -123,6 +123,11 @@ typedef struct {
     HK_CHARACTERISTIC("71", HK_FORMAT_UINT8, HK_PERM_RN, HK_RANGE(0, 1, 1), ##__VA_ARGS__)
 #define HK_CHAR_LEAK_DETECTED(...) \
     HK_CHARACTERISTIC("70", HK_FORMAT_UINT8, HK_PERM_RN, HK_RANGE(0, 1, 1), ##__VA_ARGS__)
+/* センサー系サービスに付けられる状態表示 (0=正常 / 1=故障) と (動作中か) */
+#define HK_CHAR_STATUS_FAULT(...) \
+    HK_CHARACTERISTIC("77", HK_FORMAT_UINT8, HK_PERM_RN, HK_RANGE(0, 1, 1), ##__VA_ARGS__)
+#define HK_CHAR_STATUS_ACTIVE(...) \
+    HK_CHARACTERISTIC("75", HK_FORMAT_BOOL, HK_PERM_RN, ##__VA_ARGS__)
 
 /* サービスの UUID */
 #define HK_SERVICE_FAN                "40"
@@ -179,6 +184,10 @@ bool homekit_is_paired(void);
 
 /* ペアリング情報を消して新しいアクセサリとしてやり直す */
 void homekit_reset(void);
+
+/* Wi-Fi が再接続した (IP が変わったかもしれない) ときに呼ぶ。
+ * 古い接続を閉じ、mDNS の広告をやり直して iPhone 等に見つけ直してもらう */
+void homekit_network_changed(void);
 
 #ifdef __cplusplus
 }

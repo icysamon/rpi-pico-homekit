@@ -95,6 +95,7 @@ int main(void) {
 | `homekit_notify(ch, value)` | 値を更新して購読中の端末へ通知 (センサー値・物理ボタンなど) |
 | `homekit_is_paired()` | ペアリング済みか |
 | `homekit_reset()` | ペアリングを消して新しいアクセサリとしてやり直す |
+| `homekit_network_changed()` | Wi-Fi が再接続したときに呼ぶ。古い接続を閉じて mDNS 広告をやり直す (サンプルの `wifi_watch()` 参照) |
 
 用意してあるマクロ (`HK_CHAR_ON`, `HK_CHAR_BRIGHTNESS`, `HK_CHAR_CURRENT_TEMPERATURE` など) 以外の
 キャラクタリスティックは `HK_CHARACTERISTIC("UUID", 形式, 権限, ...)` で定義できます。

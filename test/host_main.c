@@ -94,6 +94,10 @@ void hap_port_mdns_update(void)
     mdns_updates++;
 }
 
+void hap_port_network_changed(void)
+{
+}
+
 /* ---- テスト用アクセサリ ---- */
 
 static hk_characteristic_t temp = HK_CHAR_CURRENT_TEMPERATURE(.value = {.f = 20.5f});

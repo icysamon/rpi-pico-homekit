@@ -62,6 +62,7 @@ target_link_libraries(lightbulb
     pico_stdlib
     pico_cyw43_arch_lwip_threadsafe_background
     pico_homekit
+    hardware_watchdog
 )
 
 pico_enable_stdio_usb(lightbulb 1)
