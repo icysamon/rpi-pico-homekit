@@ -37,7 +37,7 @@ set(PICO_BOARD pico_w CACHE STRING "Board type")
 
 include(pico_sdk_import.cmake)
 
-project(homekit C CXX ASM)
+project(rpi-pico-homekit C CXX ASM)
 
 pico_sdk_init()
 

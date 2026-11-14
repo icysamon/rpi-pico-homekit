@@ -1,6 +1,6 @@
-# pico_homekit
+# rpi-pico-homekit
 
-Raspberry Pi Pico W / Pico 2 W を、ブリッジなしで直接 Apple HomeKit のアクセサリにする C ライブラリです
+Raspberry Pi Pico W / Pico 2 W を、ブリッジなしで直接 Apple HomeKit のアクセサリにする C ライブラリ `pico_homekit` です
 (ESP32 の esp-homekit / HomeSpan に相当するもの)。Pico SDK 2.x + VS Code (Raspberry Pi Pico 拡張) 向け。
 
 - HAP over IP (Wi-Fi) を実装: Pair Setup (SRP-6a 3072bit) / Pair Verify / 暗号化セッション / イベント通知 / ペアリング管理
