@@ -8,6 +8,11 @@
 
 #include "hap_crypto.h"
 
+/* Debug ビルド (-Og) でも暗号計算だけは最適化する。RP2040 では数倍の差になる */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("O3")
+#endif
+
 #define NW 96 /* 3072 / 32 */
 
 typedef uint32_t bn[NW];
@@ -87,7 +92,71 @@ static void bn_addmod(bn r, const bn a, const bn b)
     if (c || bn_cmp(r, N) >= 0) bn_sub(r, r, N);
 }
 
-/* r = a * b / 2^3072 mod N */
+/*
+ * モンゴメリ乗算: r = a * b / 2^3072 mod N
+ *
+ * RP2040 (Cortex-M0+) には 32x32→64bit の乗算命令が無く、64bit 演算はソフトウェア処理で遅い。
+ * そこで M0+ では数値を 16bit ずつに区切り、1 命令で済む 16x16→32bit 乗算だけで計算する
+ * (リトルエンディアンなので同じメモリを uint16_t の列として読める)。
+ */
+#ifndef HAP_SRP_16BIT
+#if defined(__ARM_ARCH_6M__)
+#define HAP_SRP_16BIT 1
+#else
+#define HAP_SRP_16BIT 0
+#endif
+#endif
+
+#if HAP_SRP_16BIT
+
+#if defined(__GNUC__)
+typedef uint16_t __attribute__((may_alias)) limb16;
+#else
+typedef uint16_t limb16;
+#endif
+#define NH (2 * NW)
+
+static void montmul(bn r, const bn a32, const bn b32)
+{
+    static uint32_t t32[NW + 1];
+    limb16 *t = (limb16 *)t32;
+    const limb16 *a = (const limb16 *)a32, *b = (const limb16 *)b32, *n = (const limb16 *)N;
+    const uint32_t n0 = n0inv & 0xffff;
+    uint32_t c;
+    int i, j;
+
+    memset(t32, 0, sizeof t32);
+    for (i = 0; i < NH; i++) {
+        const uint32_t bi = b[i];
+        uint32_t m;
+
+        c = 0;
+        for (j = 0; j < NH; j++) {
+            c += (uint32_t)a[j] * bi + t[j];
+            t[j] = (limb16)c;
+            c >>= 16;
+        }
+        c += t[NH];
+        t[NH] = (limb16)c;
+        t[NH + 1] = (limb16)(c >> 16);
+
+        m = (t[0] * n0) & 0xffff;
+        c = (m * n[0] + t[0]) >> 16;
+        for (j = 1; j < NH; j++) {
+            c += m * n[j] + t[j];
+            t[j - 1] = (limb16)c;
+            c >>= 16;
+        }
+        c += t[NH];
+        t[NH - 1] = (limb16)c;
+        t[NH] = (limb16)(t[NH + 1] + (c >> 16));
+    }
+    if (t[NH] || bn_cmp(t32, N) >= 0) bn_sub(r, t32, N);
+    else memcpy(r, t32, sizeof(bn));
+}
+
+#else
+
 static void montmul(bn r, const bn a, const bn b)
 {
     static uint32_t t[NW + 2];
@@ -124,6 +193,8 @@ static void montmul(bn r, const bn a, const bn b)
     else memcpy(r, t, sizeof(bn));
 }
 
+#endif
+
 static void bn_mulmod(bn r, const bn a, const bn b)
 {
     static bn t;
@@ -131,22 +202,24 @@ static void bn_mulmod(bn r, const bn a, const bn b)
     montmul(r, t, R2);
 }
 
-/* r = base ^ exp mod N。exp はビッグエンディアンのバイト列 */
+/* r = base ^ exp mod N。exp はビッグエンディアンのバイト列。4bit ずつまとめて処理する */
 static void bn_modexp(bn r, const bn base, const uint8_t *exp, size_t elen)
 {
-    static bn bm, acc;
+    static bn tbl[16], acc;
     int started = 0;
 
-    montmul(bm, base, R2);
-    montmul(acc, ONE, R2);
-    for (size_t i = 0; i < elen; i++) {
-        for (int bit = 7; bit >= 0; bit--) {
-            int e = (exp[i] >> bit) & 1;
-            if (started) montmul(acc, acc, acc);
-            if (e) {
-                montmul(acc, acc, bm);
-                started = 1;
-            }
+    montmul(tbl[0], ONE, R2); /* モンゴメリ表現の 1 */
+    montmul(tbl[1], base, R2);
+    for (int i = 2; i < 16; i++) montmul(tbl[i], tbl[i - 1], tbl[1]);
+    memcpy(acc, tbl[0], sizeof(bn));
+
+    for (size_t i = 0; i < 2 * elen; i++) {
+        int nib = (i & 1) ? (exp[i / 2] & 15) : (exp[i / 2] >> 4);
+        if (started)
+            for (int k = 0; k < 4; k++) montmul(acc, acc, acc);
+        if (nib) {
+            montmul(acc, acc, tbl[nib]);
+            started = 1;
         }
     }
     montmul(r, acc, ONE);
@@ -180,17 +253,14 @@ static void srp_setup(void)
     ready = 1;
 }
 
-void hap_srp_begin(hap_srp_t *s, const char *user, const char *password,
-                   const uint8_t salt[16], const uint8_t b[32])
+void hap_srp_set_verifier(hap_srp_t *s, const char *user, const char *password, const uint8_t salt[16])
 {
-    static bn v, t, u;
-    static uint8_t pad[HAP_SRP_NLEN];
+    static bn v, t;
     uint8_t h[64];
     hap_sha512_ctx c;
 
     srp_setup();
     memcpy(s->salt, salt, 16);
-    memcpy(s->b, b, 32);
 
     /* x = H(salt | H(user ":" password)),  v = g^x */
     hap_sha512_init(&c);
@@ -207,6 +277,20 @@ void hap_srp_begin(hap_srp_t *s, const char *user, const char *password,
     t[0] = 5;
     bn_modexp(v, t, h, 64);
     bn_to_bytes(v, s->v);
+}
+
+void hap_srp_set_key(hap_srp_t *s, const uint8_t b[32])
+{
+    static bn v, t, u;
+    static uint8_t pad[HAP_SRP_NLEN];
+    uint8_t h[64];
+    hap_sha512_ctx c;
+
+    srp_setup();
+    memcpy(s->b, b, 32);
+    bn_from_bytes(v, s->v, HAP_SRP_NLEN);
+    memset(t, 0, sizeof t);
+    t[0] = 5;
 
     /* k = H(N | PAD(g)) */
     memset(pad, 0, sizeof pad);

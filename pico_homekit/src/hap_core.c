@@ -83,6 +83,7 @@ static struct {
     int conn;
     uint8_t state;
     unsigned fails;
+    bool v_ready, key_ready; /* SRP の重い計算を先に済ませてあるか */
     uint8_t key[32];
     hap_srp_t srp;
 } ps = {.conn = -1};
@@ -693,8 +694,34 @@ static void ps_reset(void)
 {
     ps.conn = -1;
     ps.state = 0;
-    memset(&ps.srp, 0, sizeof ps.srp);
+    ps.key_ready = false; /* 秘密指数は試行ごとに使い捨て。verifier は使い回す */
+    memset(ps.srp.b, 0, sizeof ps.srp.b);
+    memset(ps.srp.K, 0, sizeof ps.srp.K);
+    memset(ps.srp.M1, 0, sizeof ps.srp.M1);
+    memset(ps.srp.M2, 0, sizeof ps.srp.M2);
     memset(ps.key, 0, sizeof ps.key);
+}
+
+/* Pair Setup の最初の応答に必要な重い計算を 1 段階だけ進める。
+ * 未ペアリングで暇なときに homekit_poll() から呼んで先に済ませておき、
+ * iPhone を待たせる時間を減らす。もう進めるものが無ければ false */
+static bool ps_prepare_step(void)
+{
+    if (!ps.v_ready) {
+        uint8_t salt[16];
+        hap_port_random(salt, sizeof salt);
+        hap_srp_set_verifier(&ps.srp, "Pair-Setup", cfg->setup_code, salt);
+        ps.v_ready = true;
+        return true;
+    }
+    if (!ps.key_ready) {
+        uint8_t b[32];
+        hap_port_random(b, sizeof b);
+        hap_srp_set_key(&ps.srp, b);
+        ps.key_ready = true;
+        return true;
+    }
+    return false;
 }
 
 static void pair_setup(conn_t *c, const uint8_t *body, size_t len)
@@ -709,15 +736,12 @@ static void pair_setup(conn_t *c, const uint8_t *body, size_t len)
     }
 
     if (state == 1) {
-        uint8_t salt[16], b[32];
-
         if (homekit_is_paired()) { respond_tlv_error(c, 2, ERR_UNAVAILABLE); return; }
         if (ps.fails >= 100) { respond_tlv_error(c, 2, ERR_MAX_TRIES); return; }
         if (ps.conn >= 0 && ps.conn != id) { respond_tlv_error(c, 2, ERR_BUSY); return; }
 
-        hap_port_random(salt, sizeof salt);
-        hap_port_random(b, sizeof b);
-        hap_srp_begin(&ps.srp, "Pair-Setup", cfg->setup_code, salt, b);
+        if (ps.conn == id) ps_reset(); /* 同じ接続からのやり直し */
+        while (ps_prepare_step()) {}
         ps.conn = id;
         ps.state = 2;
 
@@ -1319,6 +1343,8 @@ void homekit_poll(void)
             hap_port_close(id);
             conn_reset(id);
         }
+
+    if (ps.conn < 0 && !homekit_is_paired()) ps_prepare_step();
 }
 
 void homekit_notify(hk_characteristic_t *ch, hk_value_t value)
@@ -1337,6 +1363,7 @@ void homekit_reset(void)
         }
     ps_reset();
     ps.fails = 0;
+    ps.v_ready = false;
     new_identity();
     store_save();
     hap_port_mdns_update();

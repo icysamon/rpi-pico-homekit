@@ -19,6 +19,19 @@ if (EXISTS ${picoVscode})
 endif()
 # ====================================================================================
 
+# pyenv-win の python (shim) は CMake から使えず "Could NOT find Python3" になることがあるので、
+# 指定が無ければ python.exe の実体を探して使う
+if(WIN32 AND NOT Python3_EXECUTABLE)
+    file(GLOB _hk_pythons
+        "$ENV{USERPROFILE}/.pyenv/pyenv-win/versions/3*/python.exe"
+        "$ENV{LOCALAPPDATA}/Programs/Python/Python3*/python.exe")
+    if(_hk_pythons)
+        list(SORT _hk_pythons COMPARE NATURAL ORDER DESCENDING)
+        list(GET _hk_pythons 0 _hk_python)
+        set(Python3_EXECUTABLE "${_hk_python}" CACHE FILEPATH "Python interpreter used by the Pico SDK")
+    endif()
+endif()
+
 # Pico 2 W を使う場合は pico2_w に変える
 set(PICO_BOARD pico_w CACHE STRING "Board type")
 
@@ -28,9 +41,7 @@ project(homekit C CXX ASM)
 
 pico_sdk_init()
 
-# Wi-Fi の設定。VS Code の設定や cmake -DWIFI_SSID=... -DWIFI_PASSWORD=... で渡す
-set(WIFI_SSID "your-ssid" CACHE STRING "Wi-Fi SSID")
-set(WIFI_PASSWORD "your-password" CACHE STRING "Wi-Fi password")
+# Wi-Fi の SSID とパスワードは examples/lightbulb/wifi_config.h に書く
 
 add_subdirectory(pico_homekit)
 
@@ -41,8 +52,6 @@ pico_set_program_name(lightbulb "homekit_lightbulb")
 pico_set_program_version(lightbulb "1.0.0")
 
 target_compile_definitions(lightbulb PRIVATE
-    WIFI_SSID="${WIFI_SSID}"
-    WIFI_PASSWORD="${WIFI_PASSWORD}"
     PICO_STACK_SIZE=0x1000   # 暗号処理のために既定の 2KB から上限の 4KB に増やす
 )
 

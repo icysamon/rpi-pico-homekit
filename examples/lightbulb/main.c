@@ -10,6 +10,7 @@
 #include "pico/stdlib.h"
 
 #include "homekit.h"
+#include "wifi_config.h" /* WIFI_SSID / WIFI_PASSWORD */
 
 #define SETUP_CODE "482-91-573"
 

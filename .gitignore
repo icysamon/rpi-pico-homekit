@@ -50,3 +50,10 @@ modules.order
 Module.symvers
 Mkfile.old
 dkms.conf
+
+# Wi-Fi のパスワードを含むのでコミットしない
+examples/lightbulb/wifi_config.h
+
+# ビルド成果物 (ローカルのパスを含むので管理しない)
+build/
+build_host/

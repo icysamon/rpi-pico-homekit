@@ -1,0 +1,8 @@
+/* Wi-Fi の設定 (2.4GHz のアクセスポイントを指定する) */
+#ifndef WIFI_CONFIG_H
+#define WIFI_CONFIG_H
+
+#define WIFI_SSID     "your-ssid"
+#define WIFI_PASSWORD "your-password"
+
+#endif

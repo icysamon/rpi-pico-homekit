@@ -24,8 +24,7 @@ test/                    PC 上で動かすプロトコルテスト
 
 ## サンプルのビルドと書き込み
 
-1. `CMakeLists.txt` の `WIFI_SSID` / `WIFI_PASSWORD` を自分の Wi-Fi に合わせる
-   (または CMake の設定で `-DWIFI_SSID=... -DWIFI_PASSWORD=...` を渡す)。**2.4GHz** の Wi-Fi が必要
+1. `examples/lightbulb/wifi_config.h.example` を `wifi_config.h` という名前でコピーし、自分の Wi-Fi の SSID とパスワードを書く。**2.4GHz** の Wi-Fi が必要
 2. VS Code の Pico 拡張でこのフォルダを開き、**Compile Project** → **Run Project (USB)**。
    コマンドラインなら:
 
@@ -48,10 +47,11 @@ Pico 2 W の場合は `CMakeLists.txt` の `PICO_BOARD` を `pico2_w` に変え�
 
 ## 自分のプロジェクトで使う
 
-`pico_homekit` フォルダと `examples/lightbulb/lwipopts.h` をコピーして、`CMakeLists.txt` に:
+`pico_homekit` フォルダと `examples/lightbulb/lwipopts.h` を自分のプロジェクトのフォルダにコピーして、`CMakeLists.txt` に:
 
 ```cmake
 add_subdirectory(pico_homekit)
+target_include_directories(my_app PRIVATE ${CMAKE_CURRENT_LIST_DIR})   # lwipopts.h を置いた場所
 target_compile_definitions(my_app PRIVATE PICO_STACK_SIZE=0x1000)
 target_link_libraries(my_app pico_stdlib pico_cyw43_arch_lwip_threadsafe_background pico_homekit)
 ```

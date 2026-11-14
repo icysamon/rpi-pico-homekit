@@ -6,6 +6,11 @@
 
 #include <string.h>
 
+/* Debug ビルド (-Og) でも暗号計算だけは最適化する。RP2040 では数倍の差になる */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("O3")
+#endif
+
 int hap_ct_equal(const uint8_t *a, const uint8_t *b, size_t n)
 {
     uint8_t d = 0;
@@ -340,12 +345,16 @@ static void set25519(gf r, const gf a)
 static void car25519(gf o)
 {
     int64_t c;
-    for (int i = 0; i < 16; i++) {
-        o[i] += (1LL << 16);
+    for (int i = 0; i < 15; i++) {
+        o[i] += 65536;
         c = o[i] >> 16;
-        o[(i + 1) * (i < 15)] += c - 1 + 37 * (c - 1) * (i == 15);
+        o[i + 1] += c - 1;
         o[i] -= c * 65536;
     }
+    o[15] += 65536;
+    c = o[15] >> 16;
+    o[0] += 38 * (c - 1); /* 2^256 = 38 (mod p) */
+    o[15] -= c * 65536;
 }
 
 static void sel25519(gf p, gf q, int b)
@@ -414,13 +423,42 @@ static void fsub(gf o, const gf a, const gf b)
     for (int i = 0; i < 16; i++) o[i] = a[i] - b[i];
 }
 
+/*
+ * o = a * b。
+ * RP2040 (Cortex-M0+) は 64bit 乗算が遅いので、各リムを下位 16bit (al) と上位 (ah: 小さな符号付き値)
+ * に分け、1 命令で済む 32bit 乗算だけで積を組み立てる:
+ *   a*b = al*bl + (ah*bl + al*bh) * 2^16 + ah*bh * 2^32
+ * リムの絶対値が 2^20 未満であれば正しい (このファイル内の使い方では 2^18 程度まで)。
+ */
 static void fmul(gf o, const gf a, const gf b)
 {
+    uint32_t al[16], bl[16];
+    int32_t ah[16], bh[16], high = 0;
     int64_t t[31];
-    int i, j;
-    for (i = 0; i < 31; i++) t[i] = 0;
-    for (i = 0; i < 16; i++)
-        for (j = 0; j < 16; j++) t[i + j] += a[i] * b[j];
+    int i, k;
+
+    for (i = 0; i < 16; i++) {
+        al[i] = (uint32_t)a[i] & 0xffff;
+        ah[i] = (int32_t)(a[i] >> 16);
+        bl[i] = (uint32_t)b[i] & 0xffff;
+        bh[i] = (int32_t)(b[i] >> 16);
+        high |= ah[i] | bh[i];
+    }
+    for (k = 0; k < 31; k++) {
+        int lo = k < 16 ? 0 : k - 15, hi = k < 16 ? k : 15;
+        uint64_t s0 = 0;
+
+        for (i = lo; i <= hi; i++) s0 += al[i] * bl[k - i];
+        t[k] = (int64_t)s0;
+        if (high) {
+            int32_t s1 = 0, s2 = 0;
+            for (i = lo; i <= hi; i++) {
+                s1 += ah[i] * (int32_t)bl[k - i] + (int32_t)al[i] * bh[k - i];
+                s2 += ah[i] * bh[k - i];
+            }
+            t[k] += (int64_t)s1 * 65536 + (int64_t)s2 * 4294967296LL;
+        }
+    }
     for (i = 0; i < 15; i++) t[i] += 38 * t[i + 16];
     for (i = 0; i < 16; i++) o[i] = t[i];
     car25519(o);
