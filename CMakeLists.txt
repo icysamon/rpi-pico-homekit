@@ -1,0 +1,61 @@
+cmake_minimum_required(VERSION 3.13)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
+if(WIN32)
+    set(USERHOME $ENV{USERPROFILE})
+else()
+    set(USERHOME $ENV{HOME})
+endif()
+set(sdkVersion 2.3.0)
+set(toolchainVersion 15_2_Rel1)
+set(picotoolVersion 2.3.0)
+set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
+if (EXISTS ${picoVscode})
+    include(${picoVscode})
+endif()
+# ====================================================================================
+
+# Pico 2 W を使う場合は pico2_w に変える
+set(PICO_BOARD pico_w CACHE STRING "Board type")
+
+include(pico_sdk_import.cmake)
+
+project(homekit C CXX ASM)
+
+pico_sdk_init()
+
+# Wi-Fi の設定。VS Code の設定や cmake -DWIFI_SSID=... -DWIFI_PASSWORD=... で渡す
+set(WIFI_SSID "your-ssid" CACHE STRING "Wi-Fi SSID")
+set(WIFI_PASSWORD "your-password" CACHE STRING "Wi-Fi password")
+
+add_subdirectory(pico_homekit)
+
+# ---- サンプル: 基板上の LED を HomeKit の電球にする ----
+add_executable(lightbulb examples/lightbulb/main.c)
+
+pico_set_program_name(lightbulb "homekit_lightbulb")
+pico_set_program_version(lightbulb "1.0.0")
+
+target_compile_definitions(lightbulb PRIVATE
+    WIFI_SSID="${WIFI_SSID}"
+    WIFI_PASSWORD="${WIFI_PASSWORD}"
+    PICO_STACK_SIZE=0x1000   # 暗号処理のために既定の 2KB から上限の 4KB に増やす
+)
+
+# lwipopts.h の場所
+target_include_directories(lightbulb PRIVATE ${CMAKE_CURRENT_LIST_DIR}/examples/lightbulb)
+
+target_link_libraries(lightbulb
+    pico_stdlib
+    pico_cyw43_arch_lwip_threadsafe_background
+    pico_homekit
+)
+
+pico_enable_stdio_usb(lightbulb 1)
+pico_enable_stdio_uart(lightbulb 0)
+
+pico_add_extra_outputs(lightbulb)
