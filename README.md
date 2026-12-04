@@ -1,32 +1,32 @@
 # rpi-pico-homekit
 
-Raspberry Pi Pico W / Pico 2 W を、ブリッジなしで直接 Apple HomeKit のアクセサリにする C ライブラリ `pico_homekit` です
-(ESP32 の esp-homekit / HomeSpan に相当するもの)。Pico SDK 2.x + VS Code (Raspberry Pi Pico 拡張) 向け。
+`pico_homekit` is a C library that turns a Raspberry Pi Pico W / Pico 2 W into an Apple HomeKit accessory directly, with no bridge
+(the equivalent of esp-homekit / HomeSpan on the ESP32). It targets Pico SDK 2.x + VS Code (Raspberry Pi Pico extension).
 
-- HAP over IP (Wi-Fi) を実装: Pair Setup (SRP-6a 3072bit) / Pair Verify / 暗号化セッション / イベント通知 / ペアリング管理
-- 暗号処理 (SHA-512, HKDF, ChaCha20-Poly1305, X25519, Ed25519, SRP) を内蔵。mbedTLS などの追加設定は不要
-- 依存は Pico SDK 付属の lwIP (TCP と mDNS) だけ
-- ペアリング情報はフラッシュに保存され、電源を切っても残る
+- Implements HAP over IP (Wi-Fi): Pair Setup (SRP-6a, 3072-bit) / Pair Verify / encrypted sessions / event notifications / pairing management
+- Cryptography (SHA-512, HKDF, ChaCha20-Poly1305, X25519, Ed25519, SRP) is built in. No mbedTLS or other extra configuration needed
+- The only dependency is lwIP (TCP and mDNS), which ships with the Pico SDK
+- Pairing data is stored in flash and survives power cycles
 
-## 構成
+## Layout
 
 ```
-pico_homekit/            ライブラリ本体
-  include/homekit.h      公開 API (これだけ include すればよい)
-  src/hap_core.c         HAP プロトコル本体 (プラットフォーム非依存)
-  src/hap_crypto.c       暗号プリミティブ
-  src/hap_srp.c          SRP と多倍長演算
+pico_homekit/            The library
+  include/homekit.h      Public API (the only header you need to include)
+  src/hap_core.c         HAP protocol core (platform-independent)
+  src/hap_crypto.c       Cryptographic primitives
+  src/hap_srp.c          SRP and bignum arithmetic
   src/hap_tlv.c          TLV8
-  src/hap_port_pico.c    Pico W 依存部 (lwIP / mDNS / フラッシュ / 乱数)
-examples/lightbulb/      サンプル: 基板上の LED を「電球」にする
-test/                    PC 上で動かすプロトコルテスト
+  src/hap_port_pico.c    Pico W-specific code (lwIP / mDNS / flash / RNG)
+examples/lightbulb/      Example: turns the on-board LED into a "lightbulb"
+test/                    Protocol tests that run on a PC
 ```
 
-## サンプルのビルドと書き込み
+## Building and flashing the example
 
-1. `examples/lightbulb/wifi_config.h.example` を `wifi_config.h` という名前でコピーし、自分の Wi-Fi の SSID とパスワードを書く。**2.4GHz** の Wi-Fi が必要
-2. VS Code の Pico 拡張でこのフォルダを開き、**Compile Project** → **Run Project (USB)**。
-   コマンドラインなら:
+1. Copy `examples/lightbulb/wifi_config.h.example` to `wifi_config.h` and fill in your Wi-Fi SSID and password. A **2.4 GHz** network is required
+2. Open this folder with the Pico extension in VS Code, then run **Compile Project** → **Run Project (USB)**.
+   From the command line:
 
    ```bash
    cmake -S . -B build -G Ninja
@@ -36,33 +36,33 @@ test/                    PC 上で動かすプロトコルテスト
    cmake --build build
    ```
 
-   できた `build/lightbulb.uf2` を BOOTSEL モードの Pico W にコピーする
-3. iPhone の「ホーム」アプリ →「＋」→「アクセサリを追加」→「その他のオプション」→ **Pico Light** を選ぶ
-4. 「認定されていないアクセサリ」の警告は「このまま追加」を選び、セットアップコード **482-91-573** を入力する
+   Then copy the resulting `build/lightbulb.uf2` to the Pico W in BOOTSEL mode
+3. On the iPhone, open the Home app → "+" → "Add Accessory" → "More options..." → select **Pico Light**
+4. When warned about an "Uncertified Accessory", choose "Add Anyway" and enter the setup code **482-91-573**
 
-Pico 2 W の場合は `CMakeLists.txt` の `PICO_BOARD` を `pico2_w` に変えてください。
+For the Pico 2 W, change `PICO_BOARD` in `CMakeLists.txt` to `pico2_w`.
 
-> CMake が `Could NOT find Python3` で止まる場合は、pyenv の Python が未選択になっています。
-> `pyenv global 3.13.13` を実行するか、`-DPython3_EXECUTABLE=<python.exe のパス>` を渡してください。
+> If CMake stops with `Could NOT find Python3`, no pyenv Python version is selected.
+> Run `pyenv global 3.13.13`, or pass `-DPython3_EXECUTABLE=<path to python.exe>`.
 
-## 自分のプロジェクトで使う
+## Using it in your own project
 
-`pico_homekit` フォルダと `examples/lightbulb/lwipopts.h` を自分のプロジェクトのフォルダにコピーして、`CMakeLists.txt` に:
+Copy the `pico_homekit` folder and `examples/lightbulb/lwipopts.h` into your project folder, then add to your `CMakeLists.txt`:
 
 ```cmake
 add_subdirectory(pico_homekit)
-target_include_directories(my_app PRIVATE ${CMAKE_CURRENT_LIST_DIR})   # lwipopts.h を置いた場所
+target_include_directories(my_app PRIVATE ${CMAKE_CURRENT_LIST_DIR})   # where lwipopts.h lives
 target_compile_definitions(my_app PRIVATE PICO_STACK_SIZE=0x1000)
 target_link_libraries(my_app pico_stdlib pico_cyw43_arch_lwip_threadsafe_background pico_homekit)
 ```
 
-コードは「キャラクタリスティック → サービス → 設定」を static 変数で定義して `homekit_init()` を呼ぶだけです:
+In code, define characteristics → services → configuration as static variables and call `homekit_init()`:
 
 ```c
 #include "homekit.h"
 
 static void relay_write(hk_characteristic_t *ch, hk_value_t value) {
-    gpio_put(RELAY_PIN, value.b);            // iPhone から操作されたとき
+    gpio_put(RELAY_PIN, value.b);            // called when changed from the iPhone
 }
 
 static hk_characteristic_t sw_on = HK_CHAR_ON(.on_write = relay_write);
@@ -78,50 +78,50 @@ static const hk_config_t config = {
 };
 
 int main(void) {
-    /* ... cyw43_arch_init() と Wi-Fi 接続 ... */
+    /* ... cyw43_arch_init() and Wi-Fi connection ... */
     homekit_init(&config);
     while (true) {
-        homekit_poll();                      // 通信処理
-        /* 本体側で状態が変わったら iPhone へ通知:
+        homekit_poll();                      // network processing
+        /* When the state changes on the device side, notify the iPhone:
            homekit_notify(&sw_on, HK_BOOL(true)); */
     }
 }
 ```
 
-| 関数 | 役割 |
+| Function | Purpose |
 | --- | --- |
-| `homekit_init(&config)` | Wi-Fi 接続後に 1 回呼ぶ。サーバと mDNS 広告を開始 |
-| `homekit_poll()` | メインループから呼び続ける |
-| `homekit_notify(ch, value)` | 値を更新して購読中の端末へ通知 (センサー値・物理ボタンなど) |
-| `homekit_is_paired()` | ペアリング済みか |
-| `homekit_reset()` | ペアリングを消して新しいアクセサリとしてやり直す |
-| `homekit_network_changed()` | Wi-Fi が再接続したときに呼ぶ。古い接続を閉じて mDNS 広告をやり直す (サンプルの `wifi_watch()` 参照) |
+| `homekit_init(&config)` | Call once after connecting to Wi-Fi. Starts the server and mDNS advertising |
+| `homekit_poll()` | Call continuously from the main loop |
+| `homekit_notify(ch, value)` | Update a value and notify subscribed controllers (sensor readings, physical buttons, etc.) |
+| `homekit_is_paired()` | Whether the accessory is paired |
+| `homekit_reset()` | Erase pairings and start over as a new accessory |
+| `homekit_network_changed()` | Call when Wi-Fi reconnects. Closes stale connections and restarts mDNS advertising (see `wifi_watch()` in the example) |
 
-用意してあるマクロ (`HK_CHAR_ON`, `HK_CHAR_BRIGHTNESS`, `HK_CHAR_CURRENT_TEMPERATURE` など) 以外の
-キャラクタリスティックは `HK_CHARACTERISTIC("UUID", 形式, 権限, ...)` で定義できます。
+Characteristics beyond the provided macros (`HK_CHAR_ON`, `HK_CHAR_BRIGHTNESS`, `HK_CHAR_CURRENT_TEMPERATURE`, etc.)
+can be defined with `HK_CHARACTERISTIC("UUID", format, permissions, ...)`.
 
-`lwipopts.h` に必要な設定 (サンプルのものをそのまま使えば入っています):
+Required `lwipopts.h` settings (already included if you use the example's file as is):
 `LWIP_IGMP=1` / `LWIP_MDNS_RESPONDER=1` / `LWIP_NUM_NETIF_CLIENT_DATA>=1` /
-`MEMP_NUM_SYS_TIMEOUT` を +8 / `MEMP_NUM_TCP_PCB>=9`。
+`MEMP_NUM_SYS_TIMEOUT` +8 / `MEMP_NUM_TCP_PCB>=9`.
 
-## 制限と注意
+## Limitations and notes
 
-- **実機 (Pico W + iPhone) での動作確認はまだ行っていません。** 確認済みなのは
-  (1) Pico W 向けにビルドが通ること、(2) PC 上のテストでプロトコルが仕様どおり動くこと、の 2 点です
-- アクセサリは 1 台のみ (ブリッジ非対応)。BLE / Thread / カメラ / 時限書き込みは非対応
-- MFi 認証は無いので、追加時に「認定されていないアクセサリ」と表示されます (趣味用途では問題なく使えます)
-- RP2040 (Pico W) は暗号計算が遅く、**初回ペアリングは 10〜20 秒程度**、その後の接続確立 (Pair Verify) も
-  数秒かかる見込みです (未計測の見積もり)。Pico 2 W ではかなり速くなります。この間 `homekit_poll()` は戻りません
-- `homekit_poll()` / `homekit_notify()` は同じコンテキスト (メインループ) から呼んでください
-- 保存先はフラッシュの末尾から 3 セクタ目です (`HAP_FLASH_OFFSET` で変更可)。保存時は一瞬割り込みを止めます。
-  core1 でもフラッシュ上のコードを動かす場合は別途対策が必要です
-- セットアップコードはソースに書いた固定値です。`111-11-111` や `123-45-678` のような単純なコードは iOS に拒否されます
-- サービス構成を変えてファームを書き換えると、構成番号 (`c#`) が自動で進み、iOS が構成を再取得します
+- **Not yet tested on real hardware (Pico W + iPhone).** What has been verified is
+  (1) it builds for the Pico W, and (2) the protocol behaves according to spec in PC-based tests
+- Single accessory only (no bridge support). BLE / Thread / cameras / timed writes are not supported
+- There is no MFi authentication, so the accessory shows up as "Uncertified" when added (fine for hobby use)
+- Crypto is slow on the RP2040 (Pico W): **initial pairing is expected to take about 10–20 seconds**, and subsequent
+  connection setup (Pair Verify) a few seconds (unmeasured estimates). The Pico 2 W is considerably faster. `homekit_poll()` does not return during this time
+- Call `homekit_poll()` / `homekit_notify()` from the same context (the main loop)
+- Data is stored in the third sector from the end of flash (configurable with `HAP_FLASH_OFFSET`). Interrupts are briefly disabled while saving.
+  If core1 also runs code from flash, you will need additional handling
+- The setup code is a fixed value written in source. Trivial codes such as `111-11-111` or `123-45-678` are rejected by iOS
+- If you change the service layout and reflash, the configuration number (`c#`) is bumped automatically and iOS re-fetches the layout
 
-## テスト
+## Tests
 
-`test/hap_test.py` が iPhone 役になり、PC 用にビルドしたコア (`test/host_main.c`) とペアリングから
-暗号化通信までを行います。Python 側の暗号は C 側とは別に書いた参照実装なので、双方の一致が実装の検証になります。
+`test/hap_test.py` plays the role of the iPhone and runs everything from pairing to encrypted communication against the core
+built for the PC (`test/host_main.c`). The Python-side crypto is a reference implementation written independently of the C code, so agreement between the two validates the implementation.
 
 ```bash
 gcc -O2 -Ipico_homekit/include test/host_main.c pico_homekit/src/hap_core.c pico_homekit/src/hap_crypto.c pico_homekit/src/hap_srp.c pico_homekit/src/hap_tlv.c -o hap_host
@@ -131,4 +131,4 @@ gcc -O2 -Ipico_homekit/include test/host_main.c pico_homekit/src/hap_core.c pico
 python test/hap_test.py ./hap_host
 ```
 
-MSVC の場合は `/std:c17 /Zc:preprocessor /utf-8 /I test\compat` を付けてビルドします。
+With MSVC, build with `/std:c17 /Zc:preprocessor /utf-8 /I test\compat`.
